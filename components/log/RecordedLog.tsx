@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import { Trash2, Wallet } from "lucide-react";
+import { Pencil, Trash2, Wallet } from "lucide-react";
 import { NsCard, NsEmpty, NsPnl, SymbolMark } from "@/components/navy/primitives";
 import { useQuotes } from "@/hooks/useQuotes";
 import { usePositionStore } from "@/store/usePositionStore";
@@ -15,6 +15,8 @@ import { formatRate, formatRateDate } from "@/lib/fx";
 import { cn } from "@/lib/cn";
 import { usePlatform } from "@/hooks/usePlatform";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { LogPositionMenu } from "@/components/shell/LogPositionMenu";
+import { editDepositHref, editFillHref } from "@/lib/editEntry";
 import type { CashDeposit } from "@/lib/types";
 
 /** One line of the log: a trade from the ledger, or a cash deposit. */
@@ -69,6 +71,21 @@ function RemoveDepositButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Opens the add form for this entry, prefilled, to change it. */
+function EditEntryLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      onClick={(e) => e.stopPropagation()}
+      title={label}
+      aria-label={label}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ns-ink-subtle no-underline transition-colors hover:bg-ns-primary-soft hover:text-ns-primary-text"
+    >
+      <Pencil className="h-3.5 w-3.5" />
+    </Link>
+  );
+}
+
 /** A deposit is capital, not a gain: its amount reads in ink, never green. */
 function CashEntry({ deposit, onRemove }: { deposit: CashDeposit; onRemove: () => void }) {
   const usd = depositUsd(deposit);
@@ -106,6 +123,7 @@ function CashEntry({ deposit, onRemove }: { deposit: CashDeposit; onRemove: () =
             <p className="ns-body oc-num font-semibold text-ns-ink">{formatCurrency(usd, { signed: true })}</p>
             <p className="ns-caption font-normal text-ns-ink-subtle">Added to cash</p>
           </div>
+          <EditEntryLink href={editDepositHref(deposit.id)} label="Edit this deposit" />
           <RemoveDepositButton onClick={onRemove} />
         </div>
       </div>
@@ -119,70 +137,74 @@ function LogEntry({ row, tags, fix }: { row: LedgerRow; tags: string[]; fix: str
   const isBuy = row.kind === "buy";
 
   return (
-    <Link
-      href={`/positions/${row.positionId}`}
-      className="group -mx-2 block rounded-ns-md px-2 py-3 transition-colors hover:bg-ns-sunken"
-    >
-      {/* Narrow: stock and P&L on one line, date and fill under them. Wide: one table row. */}
-      <div className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1", COLUMNS)}>
-        <div className="flex min-w-0 items-center gap-3">
-          <SymbolMark symbol={row.symbol} />
-          <div className="min-w-0">
-            <p className="flex items-center gap-2">
-              <span className="ns-body font-semibold text-ns-ink transition-colors group-hover:text-ns-primary-text">
-                {row.symbol}
-              </span>
-              {/* Buy and sell are labelled, not coloured: green and red stay for gain and loss. */}
-              <span className={cn("oc-badge", isBuy ? "oc-badge-info" : "bg-ns-sunken text-ns-ink-muted")}>
-                {isBuy ? "Buy" : "Sell"}
-              </span>
-            </p>
-            <p className="ns-caption mt-0.5 truncate font-normal text-ns-ink-subtle">
-              {format(new Date(row.date), "MMM d, yyyy")}
-              <span className="sm:hidden">
-                {" · "}
-                {row.qty} sh at {formatCurrency(row.price)}
-              </span>
-              {isBuy && tags.length > 0 && ` · ${tags.join(", ")}`}
-            </p>
+    // The row opens its position; the pencil beside it edits this buy or sell.
+    <div className="-mx-2 flex items-center gap-1">
+      <Link
+        href={`/positions/${row.positionId}`}
+        className="group block min-w-0 flex-1 rounded-ns-md px-2 py-3 transition-colors hover:bg-ns-sunken"
+      >
+        {/* Narrow: stock and P&L on one line, date and fill under them. Wide: one table row. */}
+        <div className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1", COLUMNS)}>
+          <div className="flex min-w-0 items-center gap-3">
+            <SymbolMark symbol={row.symbol} />
+            <div className="min-w-0">
+              <p className="flex items-center gap-2">
+                <span className="ns-body font-semibold text-ns-ink transition-colors group-hover:text-ns-primary-text">
+                  {row.symbol}
+                </span>
+                {/* Buy and sell are labelled, not coloured: green and red stay for gain and loss. */}
+                <span className={cn("oc-badge", isBuy ? "oc-badge-info" : "bg-ns-sunken text-ns-ink-muted")}>
+                  {isBuy ? "Buy" : "Sell"}
+                </span>
+              </p>
+              <p className="ns-caption mt-0.5 truncate font-normal text-ns-ink-subtle">
+                {format(new Date(row.date), "MMM d, yyyy")}
+                <span className="sm:hidden">
+                  {" · "}
+                  {row.qty} sh at {formatCurrency(row.price)}
+                </span>
+                {isBuy && tags.length > 0 && ` · ${tags.join(", ")}`}
+              </p>
+            </div>
+          </div>
+
+          <p className="ns-label oc-num hidden font-normal text-ns-ink-muted sm:block">{row.qty} sh</p>
+
+          <div className="hidden sm:block">
+            <p className="ns-label oc-num text-ns-ink">{formatCurrency(row.price)}</p>
+            <p className="ns-caption font-normal text-ns-ink-subtle">{isBuy ? "Entry" : "Sold at"}</p>
+          </div>
+
+          <div className="text-right sm:text-left">
+            {row.pnl !== null ? (
+              <>
+                <NsPnl
+                  key={isBuy ? fix : undefined}
+                  value={row.pnl}
+                  formatted={formatCurrency(row.pnl, { signed: true })}
+                  className={cn("ns-body font-semibold", isBuy && "animate-fix-stamp")}
+                />
+                <p className="ns-caption font-normal text-ns-ink-subtle">
+                  {row.returnPct !== null && (
+                    <span className={row.returnPct >= 0 ? "text-ns-success" : "text-ns-danger"}>
+                      {formatPct(row.returnPct, { signed: true })}
+                    </span>
+                  )}
+                  {row.returnPct !== null && " · "}
+                  {isBuy ? "Unrealized" : "Realized"}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="ns-body text-ns-ink-subtle">—</p>
+                <p className="ns-caption font-normal text-ns-ink-subtle">{row.soldOut ? "Sold out" : "Pending quote"}</p>
+              </>
+            )}
           </div>
         </div>
-
-        <p className="ns-label oc-num hidden font-normal text-ns-ink-muted sm:block">{row.qty} sh</p>
-
-        <div className="hidden sm:block">
-          <p className="ns-label oc-num text-ns-ink">{formatCurrency(row.price)}</p>
-          <p className="ns-caption font-normal text-ns-ink-subtle">{isBuy ? "Entry" : "Sold at"}</p>
-        </div>
-
-        <div className="text-right sm:text-left">
-          {row.pnl !== null ? (
-            <>
-              <NsPnl
-                key={isBuy ? fix : undefined}
-                value={row.pnl}
-                formatted={formatCurrency(row.pnl, { signed: true })}
-                className={cn("ns-body font-semibold", isBuy && "animate-fix-stamp")}
-              />
-              <p className="ns-caption font-normal text-ns-ink-subtle">
-                {row.returnPct !== null && (
-                  <span className={row.returnPct >= 0 ? "text-ns-success" : "text-ns-danger"}>
-                    {formatPct(row.returnPct, { signed: true })}
-                  </span>
-                )}
-                {row.returnPct !== null && " · "}
-                {isBuy ? "Unrealized" : "Realized"}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="ns-body text-ns-ink-subtle">—</p>
-              <p className="ns-caption font-normal text-ns-ink-subtle">{row.soldOut ? "Sold out" : "Pending quote"}</p>
-            </>
-          )}
-        </div>
-      </div>
-    </Link>
+      </Link>
+      <EditEntryLink href={editFillHref(row.positionId, row.fillId)} label={`Edit this ${row.symbol} ${isBuy ? "buy" : "sell"}`} />
+    </div>
   );
 }
 
@@ -245,6 +267,7 @@ function LogTable({
                       <span className="font-semibold text-ns-ink">{formatCurrency(depositUsd(d), { signed: true })}</span>
                       <div className="oc-sub">Added to cash</div>
                     </div>
+                    <EditEntryLink href={editDepositHref(d.id)} label="Edit this deposit" />
                     <RemoveDepositButton onClick={() => onRemoveDeposit(d)} />
                   </div>
                 </td>
@@ -287,30 +310,38 @@ function LogTable({
                 <div className="oc-sub">{isBuy ? "Entry" : "Sold at"}</div>
               </td>
               <td className="oc-right">
-                {row.pnl !== null ? (
-                  <>
-                    <NsPnl
-                      key={isBuy ? fixFor(row.symbol) : undefined}
-                      value={row.pnl}
-                      formatted={formatCurrency(row.pnl, { signed: true })}
-                      className={cn("font-semibold", isBuy && "animate-fix-stamp")}
-                    />
-                    <div className="oc-sub">
-                      {row.returnPct !== null && (
-                        <span className={row.returnPct >= 0 ? "oc-up" : "oc-down"}>
-                          {formatPct(row.returnPct, { signed: true })}
-                        </span>
-                      )}
-                      {row.returnPct !== null && " · "}
-                      {isBuy ? "Unrealized" : "Realized"}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-ns-ink-subtle">—</span>
-                    <div className="oc-sub">{row.soldOut ? "Sold out" : "Pending quote"}</div>
-                  </>
-                )}
+                <div className="flex items-center justify-end gap-1">
+                  <div>
+                    {row.pnl !== null ? (
+                      <>
+                        <NsPnl
+                          key={isBuy ? fixFor(row.symbol) : undefined}
+                          value={row.pnl}
+                          formatted={formatCurrency(row.pnl, { signed: true })}
+                          className={cn("font-semibold", isBuy && "animate-fix-stamp")}
+                        />
+                        <div className="oc-sub">
+                          {row.returnPct !== null && (
+                            <span className={row.returnPct >= 0 ? "oc-up" : "oc-down"}>
+                              {formatPct(row.returnPct, { signed: true })}
+                            </span>
+                          )}
+                          {row.returnPct !== null && " · "}
+                          {isBuy ? "Unrealized" : "Realized"}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-ns-ink-subtle">—</span>
+                        <div className="oc-sub">{row.soldOut ? "Sold out" : "Pending quote"}</div>
+                      </>
+                    )}
+                  </div>
+                  <EditEntryLink
+                    href={editFillHref(row.positionId, row.fillId)}
+                    label={`Edit this ${row.symbol} ${isBuy ? "buy" : "sell"}`}
+                  />
+                </div>
               </td>
             </tr>
           );
@@ -365,6 +396,9 @@ export function RecordedLog({ className, defaultOpen = true }: { className?: str
       className={className}
       collapsible
       defaultOpen={defaultOpen}
+      // Logging a buy, sell or deposit shouldn't need the log open first.
+      action={<LogPositionMenu variant="card" className="shrink-0" />}
+      actionWhenCollapsed
     >
       {items.length === 0 ? (
         <NsEmpty
