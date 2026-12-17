@@ -141,14 +141,17 @@ export function allocateFifoSell(openLotsOfSymbol: Position[], qtyToSell: number
     .filter((lot) => lot.openQty > 0)
     .sort((a, b) => firstEntryTime(a.position) - firstEntryTime(b.position));
 
+  // Fractional shares add up with float error, so "all of it" may differ from
+  // the lots' sum by a sliver: within SLIVER, a lot is taken whole and closes.
+  const SLIVER = 1e-9;
   const totalAvailable = lots.reduce((a, lot) => a + lot.openQty, 0);
-  if (qtyToSell > totalAvailable) return null;
+  if (qtyToSell > totalAvailable + SLIVER) return null;
 
   const allocations: FifoAllocation[] = [];
   let remaining = qtyToSell;
   for (const lot of lots) {
-    if (remaining <= 0) break;
-    const take = Math.min(lot.openQty, remaining);
+    if (remaining <= SLIVER) break;
+    const take = remaining >= lot.openQty - SLIVER ? lot.openQty : remaining;
     allocations.push({ positionId: lot.position.id, qty: take, willFullyClose: take === lot.openQty });
     remaining -= take;
   }

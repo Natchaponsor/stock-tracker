@@ -69,6 +69,16 @@ describe("buildLedger — sells", () => {
     expect(sell.returnPct).toBeCloseTo(150 / 110 - 1);
   });
 
+  it("records the cash paid for each buy and received for each sell", () => {
+    const position = makePosition({
+      entries: [{ id: "e1", date: "2026-01-01T00:00:00.000Z", price: 100.25, qty: 10 }],
+      exits: [{ id: "x1", date: "2026-02-01T00:00:00.000Z", price: 150.5, qty: 4 }],
+    });
+    const rows = buildLedger([position], new Map());
+    expect(rows.find((r) => r.kind === "buy")!.amount).toBeCloseTo(1002.5);
+    expect(rows.find((r) => r.kind === "sell")!.amount).toBeCloseTo(602);
+  });
+
   it("needs no live quote — realized P&L is locked in", () => {
     const position = makePosition({
       status: "closed",

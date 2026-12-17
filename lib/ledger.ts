@@ -13,6 +13,8 @@ export interface LedgerRow {
   qty: number;
   /** Entry price for a buy, selling price for a sell. */
   price: number;
+  /** Cash that changed hands: paid for a buy, received for a sell (qty x price). */
+  amount: number;
   /**
    * Buy: unrealized P&L on the part of this buy still held. Sell: realized P&L
    * on the sale. null when it cannot be known (buy with no live quote yet, or
@@ -61,6 +63,7 @@ export function buildLedger(positions: Position[], prices: Map<string, number | 
         date: fill.date,
         qty: fill.qty,
         price: fill.price,
+        amount: fill.qty * fill.price,
         pnl: known ? (price - fill.price) * fill.qty * heldFraction : null,
         returnPct: known && fill.price > 0 ? price / fill.price - 1 : null,
         soldOut,
@@ -77,6 +80,7 @@ export function buildLedger(positions: Position[], prices: Map<string, number | 
         date: fill.date,
         qty: fill.qty,
         price: fill.price,
+        amount: fill.qty * fill.price,
         pnl: (fill.price - metrics.avgEntryPrice) * fill.qty,
         returnPct: metrics.avgEntryPrice > 0 ? fill.price / metrics.avgEntryPrice - 1 : null,
         soldOut: false,
