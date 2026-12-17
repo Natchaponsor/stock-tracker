@@ -10,6 +10,7 @@ import { useQuotes } from "@/hooks/useQuotes";
 import { usePositionStore } from "@/store/usePositionStore";
 import { buildLedger, type LedgerRow } from "@/lib/ledger";
 import { formatCurrency, formatPct } from "@/lib/format";
+import { formatShares } from "@/lib/fillSize";
 import { depositUsd } from "@/lib/cash";
 import { formatRate, formatRateDate } from "@/lib/fx";
 import { cn } from "@/lib/cn";
@@ -32,14 +33,18 @@ function mergeLog(rows: LedgerRow[], deposits: CashDeposit[]): LogItem[] {
   return items.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || (a.type === b.type ? 0 : a.type === "trade" ? -1 : 1));
 }
 
-/** "at 33.515 THB/USD · reference rate", or "US dollars". The fix's own day is in the tooltip. */
-function depositRateLine(d: CashDeposit): string {
-  if (d.currency === "USD") return "US dollars";
-  return `at ${formatRate(d.rate)} ${d.currency}/USD · ${d.rateSource === "reference" ? "reference rate" : "your rate"}`;
-}
-
 function depositRateTitle(d: CashDeposit): string | undefined {
   return d.rateSource === "reference" && d.rateDate ? `Daily reference rate fixed ${formatRateDate(d.rateDate)}` : undefined;
+}
+
+/** A deposit's "price": the rate it converted at ("33.515 THB/USD"), or a dash for dollars. */
+function DepositRate({ deposit: d, className }: { deposit: CashDeposit; className?: string }) {
+  if (d.currency === "USD") return <span className={cn("text-ns-ink-subtle", className)}>—</span>;
+  return (
+    <span className={className} title={depositRateTitle(d) ?? (d.rateSource === "reference" ? "Reference rate" : "Your rate")}>
+      {formatRate(d.rate)} {d.currency}/USD
+    </span>
+  );
 }
 
 function CashMark({ size = 32 }: { size?: number }) {
@@ -69,6 +74,11 @@ function RemoveDepositButton({ onClick }: { onClick: () => void }) {
       <span className="sr-only">Remove this deposit</span>
     </button>
   );
+}
+
+/** "12 sh at $187.76", the shares behind an amount, for its tooltip. */
+function fillTitle(row: LedgerRow): string {
+  return `${formatShares(row.qty)} sh at ${formatCurrency(row.price, { exact: true })}`;
 }
 
 /** Opens the add form for this entry, prefilled, to change it. */
@@ -109,19 +119,17 @@ function CashEntry({ deposit, onRemove }: { deposit: CashDeposit; onRemove: () =
           </div>
         </div>
 
-        <p className="ns-label oc-num hidden font-normal text-ns-ink-subtle sm:block">—</p>
+        <p className="ns-label oc-num hidden truncate text-ns-ink sm:block">{formatCurrency(usd, { exact: true })}</p>
 
-        <div className="hidden min-w-0 sm:block">
-          <p className="ns-label oc-num truncate text-ns-ink">{formatCurrency(deposit.amount, { currency: deposit.currency })}</p>
-          <p className="ns-caption truncate font-normal text-ns-ink-subtle" title={depositRateTitle(deposit)}>
-            {depositRateLine(deposit)}
-          </p>
-        </div>
+        <p className="ns-label oc-num hidden truncate font-normal text-ns-ink-muted sm:block">
+          <DepositRate deposit={deposit} />
+        </p>
 
         <div className="flex items-center justify-end gap-1 sm:justify-start">
           <div className="text-right sm:text-left">
-            <p className="ns-body oc-num font-semibold text-ns-ink">{formatCurrency(usd, { signed: true })}</p>
-            <p className="ns-caption font-normal text-ns-ink-subtle">Added to cash</p>
+            {/* A deposit has no P&L; on phones, with no Amount column, this is where its amount reads. */}
+            <p className="ns-body oc-num font-semibold text-ns-ink sm:hidden">{formatCurrency(usd, { exact: true })}</p>
+            <p className="ns-body hidden text-ns-ink-subtle sm:block">—</p>
           </div>
           <EditEntryLink href={editDepositHref(deposit.id)} label="Edit this deposit" />
           <RemoveDepositButton onClick={onRemove} />
@@ -161,19 +169,18 @@ function LogEntry({ row, tags, fix }: { row: LedgerRow; tags: string[]; fix: str
                 {format(new Date(row.date), "MMM d, yyyy")}
                 <span className="sm:hidden">
                   {" · "}
-                  {row.qty} sh at {formatCurrency(row.price)}
+                  {formatCurrency(row.amount, { exact: true })} at {formatCurrency(row.price)}
                 </span>
                 {isBuy && tags.length > 0 && ` · ${tags.join(", ")}`}
               </p>
             </div>
           </div>
 
-          <p className="ns-label oc-num hidden font-normal text-ns-ink-muted sm:block">{row.qty} sh</p>
+          <p className="ns-label oc-num hidden truncate text-ns-ink sm:block" title={fillTitle(row)}>
+            {formatCurrency(row.amount, { exact: true })}
+          </p>
 
-          <div className="hidden sm:block">
-            <p className="ns-label oc-num text-ns-ink">{formatCurrency(row.price)}</p>
-            <p className="ns-caption font-normal text-ns-ink-subtle">{isBuy ? "Entry" : "Sold at"}</p>
-          </div>
+          <p className="ns-label oc-num hidden font-normal text-ns-ink-muted sm:block">{formatCurrency(row.price)}</p>
 
           <div className="text-right sm:text-left">
             {row.pnl !== null ? (
@@ -230,7 +237,7 @@ function LogTable({
         <tr>
           <th>Stock</th>
           <th>Date</th>
-          <th className="oc-optional">Shares</th>
+          <th>Amount</th>
           <th>Price</th>
           <th className="oc-right">P&amp;L</th>
         </tr>
@@ -254,19 +261,18 @@ function LogTable({
                   </div>
                 </td>
                 <td className="text-ns-ink-muted">{format(new Date(d.date), "MMM d, yyyy")}</td>
-                <td className="oc-optional text-ns-ink-subtle">—</td>
                 <td>
-                  {formatCurrency(d.amount, { currency: d.currency })}
-                  <div className="oc-sub" title={depositRateTitle(d)}>
-                    {depositRateLine(d)}
-                  </div>
+                  {formatCurrency(depositUsd(d), { exact: true })}
+                  {d.currency !== "USD" && (
+                    <div className="oc-sub">{formatCurrency(d.amount, { currency: d.currency })}</div>
+                  )}
+                </td>
+                <td className="text-ns-ink-muted">
+                  <DepositRate deposit={d} />
                 </td>
                 <td className="oc-right">
                   <div className="flex items-center justify-end gap-1">
-                    <div>
-                      <span className="font-semibold text-ns-ink">{formatCurrency(depositUsd(d), { signed: true })}</span>
-                      <div className="oc-sub">Added to cash</div>
-                    </div>
+                    <span className="text-ns-ink-subtle">—</span>
                     <EditEntryLink href={editDepositHref(d.id)} label="Edit this deposit" />
                     <RemoveDepositButton onClick={() => onRemoveDeposit(d)} />
                   </div>
@@ -304,11 +310,8 @@ function LogTable({
                 </div>
               </td>
               <td className="text-ns-ink-muted">{format(new Date(row.date), "MMM d, yyyy")}</td>
-              <td className="oc-optional text-ns-ink-muted">{row.qty} sh</td>
-              <td>
-                {formatCurrency(row.price)}
-                <div className="oc-sub">{isBuy ? "Entry" : "Sold at"}</div>
-              </td>
+              <td title={fillTitle(row)}>{formatCurrency(row.amount, { exact: true })}</td>
+              <td className="text-ns-ink-muted">{formatCurrency(row.price)}</td>
               <td className="oc-right">
                 <div className="flex items-center justify-end gap-1">
                   <div>
@@ -425,7 +428,7 @@ export function RecordedLog({ className, defaultOpen = true }: { className?: str
                 )}
               >
                 <span>Stock</span>
-                <span>Shares</span>
+                <span>Amount</span>
                 <span>Price</span>
                 <span>P&amp;L</span>
               </div>

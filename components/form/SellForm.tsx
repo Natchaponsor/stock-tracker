@@ -12,8 +12,11 @@ import type { Fill, Position } from "@/lib/types";
 import { parseDateInputAsLocal, todayDateInputValue } from "@/lib/date";
 import { format } from "date-fns";
 import { checkFillQty, fillQtyBounds } from "@/lib/editEntry";
+import { amountFor, formatShares } from "@/lib/fillSize";
+import { formatCurrency } from "@/lib/format";
 import { MissingEntry } from "./MissingEntry";
 import { leaveForm } from "./leaveForm";
+import { FillSizeField, FillSizeToggle, useFillSize } from "./FillSize";
 import type { FillRef } from "./BuyForm";
 
 /** Sell shares, or, with `edit`, change one recorded sell (its price, shares and date). */
@@ -35,7 +38,7 @@ function EditSellForm({ position, fill }: { position: Position; fill: Fill }) {
   const router = useRouter();
   const updateFill = usePositionStore((s) => s.updateFill);
   const [price, setPrice] = useState(String(fill.price));
-  const [qty, setQty] = useState(String(fill.qty));
+  const size = useFillSize(fill);
   const [date, setDate] = useState(format(new Date(fill.date), "yyyy-MM-dd"));
   const [error, setError] = useState<string | null>(null);
   const { max } = fillQtyBounds(position, "exit", fill.id);
@@ -44,11 +47,11 @@ function EditSellForm({ position, fill }: { position: Position; fill: Fill }) {
     e.preventDefault();
     setError(null);
     const p = parseFloat(price);
-    const q = parseFloat(qty);
     if (!Number.isFinite(p) || p <= 0) {
       setError("Enter a price above zero.");
       return;
     }
+    const q = size.shares(price, max) ?? NaN;
     const qtyError = checkFillQty(position, "exit", fill.id, q);
     if (qtyError) {
       setError(qtyError);
@@ -64,8 +67,9 @@ function EditSellForm({ position, fill }: { position: Position; fill: Fill }) {
         <CardHeader>
           <div>
             <CardTitle>Edit sell</CardTitle>
-            <CardSubtitle>Change the price, shares or date of this {position.symbol} sale</CardSubtitle>
+            <CardSubtitle>Change the price, size or date of this {position.symbol} sale</CardSubtitle>
           </div>
+          <FillSizeToggle size={size} price={price} />
         </CardHeader>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <FormField label="Symbol" hint="A sale stays with its position">
@@ -76,9 +80,7 @@ function EditSellForm({ position, fill }: { position: Position; fill: Fill }) {
           <FormField label="Price">
             <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className={inputClass} />
           </FormField>
-          <FormField label="Quantity" hint={`Max ${max} sh`}>
-            <input type="number" step="1" value={qty} onChange={(e) => setQty(e.target.value)} className={inputClass} />
-          </FormField>
+          <FillSizeField size={size} price={price} max={max} note={sellAllNote(max, price)} />
           <FormField label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
           </FormField>
@@ -100,6 +102,12 @@ function EditSellForm({ position, fill }: { position: Position; fill: Fill }) {
       </div>
     </form>
   );
+}
+
+/** "Max 12 sh ($2,253.12)": the whole holding, in dollars too once there's a price. */
+function sellAllNote(openQty: number, price: string): string {
+  const all = amountFor(openQty, price);
+  return `Max ${formatShares(openQty)} sh${all !== null ? ` (${formatCurrency(all, { exact: true })})` : ""}`;
 }
 
 function NewSellForm() {
@@ -130,7 +138,7 @@ function NewSellForm() {
 
   const [symbol, setSymbol] = useState(bySymbol[0]?.symbol ?? "");
   const [price, setPrice] = useState("");
-  const [qty, setQty] = useState("");
+  const size = useFillSize();
   const [date, setDate] = useState(todayDateInputValue());
   const [error, setError] = useState<string | null>(null);
 
@@ -142,12 +150,15 @@ function NewSellForm() {
     if (!selected) return;
 
     const p = parseFloat(price);
-    const q = parseFloat(qty);
-    if (!Number.isFinite(p) || !Number.isFinite(q) || q <= 0) return;
+    const q = size.shares(price, selected.openQty) ?? NaN;
+    if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(q) || q <= 0) {
+      setError(`Enter a price and ${size.mode === "amount" ? "an amount" : "a share count"} above zero.`);
+      return;
+    }
 
     const allocations = allocateFifoSell(selected.lots, q);
     if (!allocations) {
-      setError(`You only hold ${selected.openQty} shares of ${selected.symbol}.`);
+      setError(`You only hold ${formatShares(selected.openQty)} shares of ${selected.symbol}.`);
       return;
     }
 
@@ -188,6 +199,7 @@ function NewSellForm() {
               Sell all or part of a holding you currently have open — oldest shares sell first (FIFO)
             </CardSubtitle>
           </div>
+          <FillSizeToggle size={size} price={price} />
         </CardHeader>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <FormField label="Symbol">
@@ -202,9 +214,7 @@ function NewSellForm() {
           <FormField label="Price">
             <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className={inputClass} />
           </FormField>
-          <FormField label="Quantity" hint={selected ? `Max ${selected.openQty} sh` : undefined}>
-            <input type="number" step="1" value={qty} onChange={(e) => setQty(e.target.value)} className={inputClass} />
-          </FormField>
+          <FillSizeField size={size} price={price} max={selected?.openQty} note={selected ? sellAllNote(selected.openQty, price) : undefined} />
           <FormField label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
           </FormField>
