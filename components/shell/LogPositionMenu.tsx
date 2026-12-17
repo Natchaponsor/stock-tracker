@@ -7,14 +7,14 @@ import { cn } from "@/lib/cn";
 
 /**
  * Log entry: a buy / sell / add cash menu. `variant` picks the trigger: the primary pill
- * for the wide-screen top menu, or the raised add button in the phone tab bar,
- * where the menu opens upward.
+ * for the wide-screen top menu, the raised add button in the phone tab bar (where
+ * the menu opens upward), or a small secondary pill for a card's heading row.
  */
 export function LogPositionMenu({
   variant = "pill",
   className,
 }: {
-  variant?: "pill" | "fab";
+  variant?: "pill" | "fab" | "card";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -55,6 +55,19 @@ export function LogPositionMenu({
           <Plus className="h-4 w-4" strokeWidth={2} />
           Log entry
         </button>
+      ) : variant === "card" ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label="Log entry: a buy, sell or cash deposit"
+          className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-ns-primary-soft px-3.5 text-[13px] font-semibold text-ns-primary-text transition-colors duration-150 hover:bg-ns-ocean-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ns-ocean-100"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2} />
+          Log entry
+        </button>
       ) : (
         <button
           ref={triggerRef}
@@ -74,7 +87,7 @@ export function LogPositionMenu({
           role="menu"
           className={cn(
             "absolute z-30 w-44 rounded-ns-md border border-ns-line bg-ns-card py-1 shadow-ns-card",
-            variant === "pill" ? "right-0 mt-2" : "bottom-full left-1/2 mb-10 -translate-x-1/2"
+            variant === "fab" ? "bottom-full left-1/2 mb-10 -translate-x-1/2" : "right-0 mt-2"
           )}
         >
           <Link href="/positions/new?mode=buy" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>

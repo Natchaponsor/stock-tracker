@@ -239,3 +239,68 @@ describe("cash deposits and devices in the store", () => {
     store.getState().setDisplayCurrency("USD");
   });
 });
+
+describe("editing recorded entries", () => {
+  const at = (day: number) => new Date(2026, 10, day).toISOString();
+
+  beforeEach(() => {
+    store.getState().eraseAll();
+    store.getState().addPosition({
+      id: "p1",
+      symbol: "AAPL",
+      status: "open",
+      strategyIds: [],
+      customTags: [],
+      thesis: "",
+      stop: null,
+      target: null,
+      entries: [{ id: "b1", date: at(1), price: 100, qty: 10 }],
+      exits: [{ id: "s1", date: at(5), price: 120, qty: 4 }],
+      notes: [],
+      isSeed: false,
+      createdAt: at(1),
+      updatedAt: at(1),
+    });
+  });
+
+  it("changes one fill, stamps the position, and closes or reopens it to match the shares held", () => {
+    const before = store.getState().positions[0].updatedAt;
+    store.getState().updateFill("p1", "exit", "s1", { date: at(6), price: 125, qty: 10 });
+    let p = store.getState().positions[0];
+    expect(p.exits[0]).toEqual({ id: "s1", date: at(6), price: 125, qty: 10 });
+    expect(p.entries[0].qty).toBe(10);
+    expect(p.status).toBe("closed");
+    expect(p.updatedAt >= before).toBe(true);
+
+    store.getState().updateFill("p1", "exit", "s1", { date: at(6), price: 125, qty: 3 });
+    p = store.getState().positions[0];
+    expect(p.status).toBe("open");
+  });
+
+  it("changes a deposit in place and keeps when it was first logged", () => {
+    store.getState().addCashDeposit({
+      id: "c1",
+      date: at(2),
+      currency: "USD",
+      amount: 500,
+      rate: 1,
+      rateSource: null,
+      rateDate: null,
+    });
+    const created = store.getState().cashDeposits[0].createdAt;
+    store.getState().updateCashDeposit({
+      id: "c1",
+      date: at(3),
+      currency: "THB",
+      amount: 33000,
+      rate: 33,
+      rateSource: "entered",
+      rateDate: null,
+      note: "bonus",
+    });
+    const [d] = store.getState().cashDeposits;
+    expect(store.getState().cashDeposits).toHaveLength(1);
+    expect(d).toMatchObject({ id: "c1", date: at(3), amount: 33000, rate: 33, note: "bonus", createdAt: created });
+  });
+});
+

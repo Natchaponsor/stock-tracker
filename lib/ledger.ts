@@ -5,6 +5,8 @@ export interface LedgerRow {
   /** Unique across positions: `${positionId}:${fillId}`. */
   key: string;
   positionId: string;
+  /** The buy or sell fill this row shows, within its position. */
+  fillId: string;
   symbol: string;
   kind: "buy" | "sell";
   date: string; // ISO
@@ -53,6 +55,7 @@ export function buildLedger(positions: Position[], prices: Map<string, number | 
       rows.push({
         key: `${position.id}:${fill.id}`,
         positionId: position.id,
+        fillId: fill.id,
         symbol: position.symbol,
         kind: "buy",
         date: fill.date,
@@ -68,6 +71,7 @@ export function buildLedger(positions: Position[], prices: Map<string, number | 
       rows.push({
         key: `${position.id}:${fill.id}`,
         positionId: position.id,
+        fillId: fill.id,
         symbol: position.symbol,
         kind: "sell",
         date: fill.date,

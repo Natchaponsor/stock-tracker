@@ -15,6 +15,9 @@ import { formatMoney, formatRate, formatRateDate, makePair } from "@/lib/fx";
 import { formatCurrency } from "@/lib/format";
 import { parseDateInputAsLocal, todayDateInputValue } from "@/lib/date";
 import { cn } from "@/lib/cn";
+import { MissingEntry } from "./MissingEntry";
+import { leaveForm } from "./leaveForm";
+import type { CashDeposit } from "@/lib/types";
 
 /** An entered rate this far from the reference rate is probably upside down or mistyped. */
 const RATE_WARN_GAP = 0.1;
@@ -32,18 +35,31 @@ const parseNumber = (text: string) => {
  * at the rate the user enters, or, left blank, at the daily reference rate for
  * the day the cash went in. The rate is saved with the deposit, so the dollar
  * figure never moves afterwards.
+ *
+ * With `editId`, the same form opens prefilled with that deposit and saves over
+ * it. A deposit that used the reference rate opens with the rate blank, so it
+ * keeps following the reference rate for its (possibly new) date.
  */
-export function CashDepositForm() {
+export function CashDepositForm({ editId }: { editId?: string }) {
+  const deposits = usePositionStore((s) => s.cashDeposits);
+  if (!editId) return <CashDepositFields />;
+  const deposit = deposits.find((d) => d.id === editId);
+  if (!deposit) return <MissingEntry what="deposit" />;
+  return <CashDepositFields editing={deposit} />;
+}
+
+function CashDepositFields({ editing }: { editing?: CashDeposit }) {
   const router = useRouter();
   const home = usePositionStore((s) => s.homeCurrency);
   const addCashDeposit = usePositionStore((s) => s.addCashDeposit);
+  const updateCashDeposit = usePositionStore((s) => s.updateCashDeposit);
 
   const today = todayDateInputValue();
-  const [currency, setCurrency] = useState(home);
-  const [amountText, setAmountText] = useState("");
-  const [date, setDate] = useState(today);
-  const [rateText, setRateText] = useState("");
-  const [note, setNote] = useState("");
+  const [currency, setCurrency] = useState(editing?.currency ?? home);
+  const [amountText, setAmountText] = useState(editing ? String(editing.amount) : "");
+  const [date, setDate] = useState(editing ? format(new Date(editing.date), "yyyy-MM-dd") : today);
+  const [rateText, setRateText] = useState(editing?.rateSource === "entered" ? String(editing.rate) : "");
+  const [note, setNote] = useState(editing?.note ?? "");
   const [submitted, setSubmitted] = useState(false);
 
   const isUsd = currency === "USD";
@@ -79,8 +95,9 @@ export function CashDepositForm() {
     e.preventDefault();
     setSubmitted(true);
     if (!canSave || amount === null || rate === null) return;
-    addCashDeposit({
-      id: newDepositId(),
+    const save = editing ? updateCashDeposit : addCashDeposit;
+    save({
+      id: editing?.id ?? newDepositId(),
       date: parseDateInputAsLocal(date).toISOString(),
       currency,
       amount,
@@ -89,7 +106,8 @@ export function CashDepositForm() {
       rateDate: usingReference && reference.fix ? reference.fix.date : null,
       ...(note.trim() ? { note: note.trim() } : {}),
     });
-    router.push("/");
+    if (editing) leaveForm(router);
+    else router.push("/");
   }
 
   const show = (error: string | null) => (submitted ? error : null);
@@ -99,7 +117,7 @@ export function CashDepositForm() {
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Add cash</CardTitle>
+            <CardTitle>{editing ? "Edit deposit" : "Add cash"}</CardTitle>
             <CardSubtitle>Money you put into this portfolio. It counts as capital, not as a gain.</CardSubtitle>
           </div>
         </CardHeader>
@@ -197,7 +215,7 @@ export function CashDepositForm() {
         </div>
 
         <div className="mt-5 rounded-ns-md bg-ns-sunken px-4 py-3" aria-live="polite">
-          <p className="ns-label text-ns-ink-muted">Adds to cash</p>
+          <p className="ns-label text-ns-ink-muted">{editing ? "Counts toward cash" : "Adds to cash"}</p>
           <p className="ns-amount-md oc-num mt-0.5 text-ns-ink">
             {usd !== null ? formatCurrency(usd) : waitingForRate && amount ? "…" : "—"}
           </p>
@@ -216,11 +234,11 @@ export function CashDepositForm() {
       </Card>
 
       <div className="flex justify-end gap-3">
-        <Button type="button" variant="ghost" onClick={() => router.back()}>
+        <Button type="button" variant="ghost" onClick={() => (editing ? leaveForm(router) : router.back())}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={waitingForRate}>
-          {waitingForRate ? "Getting the rate…" : "Add cash"}
+          {waitingForRate ? "Getting the rate…" : editing ? "Save changes" : "Add cash"}
         </Button>
       </div>
     </form>

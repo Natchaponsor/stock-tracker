@@ -17,6 +17,7 @@ import { usePositionStore } from "@/store/usePositionStore";
 /**
  * A white card with a heading row. The dashboard's unit of content.
  * `collapsible` turns the heading into a toggle; `defaultOpen` sets where it starts.
+ * `actionWhenCollapsed` keeps `action` showing while a collapsible card is closed.
  * `onTitleClick` makes the title a button (with an expand mark) that opens a
  * larger view; `titleHint` is its accessible name and tooltip.
  */
@@ -32,6 +33,7 @@ export function NsCard({
   titleHint,
   onDoubleClick,
   bodyClassName,
+  actionWhenCollapsed = false,
 }: {
   title: string;
   meta?: ReactNode;
@@ -45,6 +47,7 @@ export function NsCard({
   onDoubleClick?: MouseEventHandler<HTMLElement>;
   /** Classes for the body under the heading row, e.g. to let it fill a stretched card. */
   bodyClassName?: string;
+  actionWhenCollapsed?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
@@ -101,7 +104,7 @@ export function NsCard({
         ) : (
           heading
         )}
-        {shown && action}
+        {(shown || actionWhenCollapsed) && action}
       </div>
       <div id={bodyId} hidden={!shown} className={bodyClassName}>
         {children}

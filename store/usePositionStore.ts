@@ -90,6 +90,8 @@ interface PositionState {
   closePosition: (id: string) => void;
 
   addFill: (positionId: string, kind: "entry" | "exit", fill: Fill) => void;
+  /** Changes one recorded buy or sell. The position reopens or closes to match the shares still held. */
+  updateFill: (positionId: string, kind: "entry" | "exit", fillId: string, patch: Pick<Fill, "date" | "price" | "qty">) => void;
   addNote: (positionId: string, note: JournalNote) => void;
 
   /** Replaces the synced part of the book with a merged copy from device sync. */
@@ -127,6 +129,8 @@ interface PositionState {
   dismissFxAlert: (id: string) => void;
 
   addCashDeposit: (deposit: Omit<CashDeposit, "createdAt" | "updatedAt">) => void;
+  /** Changes a logged deposit, keeping when it was first logged. */
+  updateCashDeposit: (deposit: Omit<CashDeposit, "createdAt" | "updatedAt">) => void;
   deleteCashDeposit: (id: string) => void;
   setDisplayCurrency: (currency: DisplayCurrency) => void;
 
@@ -349,6 +353,17 @@ export const usePositionStore = create<PositionState>()(
           }),
         })),
 
+      updateFill: (positionId, kind, fillId, patch) =>
+        set((state) => ({
+          positions: state.positions.map((p) => {
+            if (p.id !== positionId) return p;
+            const key = kind === "entry" ? "entries" : "exits";
+            const next = { ...p, [key]: p[key].map((f) => (f.id === fillId ? { ...f, ...patch } : f)) };
+            const held = next.entries.reduce((a, f) => a + f.qty, 0) - next.exits.reduce((a, f) => a + f.qty, 0);
+            return { ...next, status: held > 0 ? "open" : "closed", updatedAt: nowIso() };
+          }),
+        })),
+
       addNote: (positionId, note) =>
         set((state) => ({
           positions: state.positions.map((p) =>
@@ -532,6 +547,17 @@ export const usePositionStore = create<PositionState>()(
           const next = [...state.cashDeposits.filter((d) => d.id !== deposit.id), { ...deposit, createdAt: at, updatedAt: at }];
           next.sort((x, y) => (x.date === y.date ? x.id.localeCompare(y.id) : x.date.localeCompare(y.date)));
           return { cashDeposits: next, deletions: withoutTombstone(state.deletions, "deposit", deposit.id) };
+        }),
+
+      updateCashDeposit: (deposit) =>
+        set((state) => {
+          const existing = state.cashDeposits.find((d) => d.id === deposit.id);
+          if (!existing) return {};
+          const next = state.cashDeposits.map((d) =>
+            d.id === deposit.id ? { ...deposit, createdAt: existing.createdAt, updatedAt: nowIso() } : d
+          );
+          next.sort((x, y) => (x.date === y.date ? x.id.localeCompare(y.id) : x.date.localeCompare(y.date)));
+          return { cashDeposits: next };
         }),
 
       deleteCashDeposit: (id) =>
