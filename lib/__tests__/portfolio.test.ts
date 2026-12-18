@@ -5,6 +5,8 @@ import {
   computePnlSummary,
   computeSymbolPnlBreakdown,
   allocateFifoSell,
+  sortSymbolPnl,
+  type SymbolPnl,
 } from "../portfolio";
 import type { Position, Quote } from "../types";
 
@@ -265,5 +267,49 @@ describe("allocateFifoSell", () => {
       exits: [{ id: "x1", date: "2026-02-01T00:00:00.000Z", price: 120, qty: 10 }],
     });
     expect(allocateFifoSell([closed], 1)).toBeNull();
+  });
+});
+
+describe("sortSymbolPnl", () => {
+  const row = (symbol: string, realizedPnl: number, unrealizedPnl: number | null, marketValue: number): SymbolPnl => ({
+    symbol,
+    realizedPnl,
+    unrealizedPnl,
+    marketValue,
+    openQty: 1,
+    realizedCost: 1,
+    unrealizedCost: 1,
+  });
+  const rows = [
+    row("NVDA", 542.4, -1247, 2650),
+    row("MRVL", 166.98, -1009, 1680),
+    row("DELL", 0, -727.81, 1440),
+    row("GOOG", 0, 33.95, 2880),
+  ];
+  const order = (sorted: SymbolPnl[]) => sorted.map((r) => r.symbol);
+
+  it("sorts by symbol either way", () => {
+    expect(order(sortSymbolPnl(rows, "symbol", "asc"))).toEqual(["DELL", "GOOG", "MRVL", "NVDA"]);
+    expect(order(sortSymbolPnl(rows, "symbol", "desc"))).toEqual(["NVDA", "MRVL", "GOOG", "DELL"]);
+  });
+
+  it("sorts by share of portfolio through market value", () => {
+    expect(order(sortSymbolPnl(rows, "share", "desc"))).toEqual(["GOOG", "NVDA", "MRVL", "DELL"]);
+  });
+
+  it("sorts by realized, breaking ties by symbol", () => {
+    expect(order(sortSymbolPnl(rows, "realized", "desc"))).toEqual(["NVDA", "MRVL", "DELL", "GOOG"]);
+    expect(order(sortSymbolPnl(rows, "realized", "asc"))).toEqual(["DELL", "GOOG", "MRVL", "NVDA"]);
+  });
+
+  it("sorts by unrealized and keeps a stock with no quote last both ways", () => {
+    const withPending = [...rows, row("AMD", 0, null, 500)];
+    expect(order(sortSymbolPnl(withPending, "unrealized", "desc"))).toEqual(["GOOG", "DELL", "MRVL", "NVDA", "AMD"]);
+    expect(order(sortSymbolPnl(withPending, "unrealized", "asc"))).toEqual(["NVDA", "MRVL", "DELL", "GOOG", "AMD"]);
+  });
+
+  it("leaves the input untouched", () => {
+    sortSymbolPnl(rows, "symbol", "asc");
+    expect(order(rows)).toEqual(["NVDA", "MRVL", "DELL", "GOOG"]);
   });
 });

@@ -1,12 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown } from "lucide-react";
 import { NsCard, NsPnl, SymbolMark } from "@/components/navy/primitives";
 import { usePositionStore } from "@/store/usePositionStore";
 import { useQuotes } from "@/hooks/useQuotes";
 import { computeCashSummary } from "@/lib/cash";
-import { computePnlSummary, computeSymbolPnlBreakdown } from "@/lib/portfolio";
+import {
+  computePnlSummary,
+  computeSymbolPnlBreakdown,
+  sortSymbolPnl,
+  type PnlSortKey,
+  type SortDir,
+} from "@/lib/portfolio";
 import { formatCurrency, formatPct } from "@/lib/format";
 import { resolveSector } from "@/lib/sectors";
 import { cn } from "@/lib/cn";
@@ -58,6 +64,50 @@ function ShareBar({ share, color }: { share: number; color: string }) {
   );
 }
 
+type Sort = { key: PnlSortKey; dir: SortDir } | null;
+
+/** How a direction reads for a column, for the button's label. */
+function dirWords(key: PnlSortKey, dir: SortDir): string {
+  if (key === "symbol") return dir === "asc" ? "A to Z" : "Z to A";
+  return dir === "desc" ? "highest first" : "lowest first";
+}
+
+/**
+ * A column heading that sorts the breakdown. The first click sorts the way a
+ * reader usually wants (A to Z, or biggest first); the next click flips it.
+ */
+function SortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  sortKey: PnlSortKey;
+  sort: Sort;
+  onSort: (key: PnlSortKey) => void;
+  className?: string;
+}) {
+  const active = sort?.key === sortKey;
+  const Icon = !active ? ChevronsUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      aria-label={active ? `${label}, sorted ${dirWords(sortKey, sort.dir)}. Reverse the order` : `Sort by ${label}`}
+      className={cn(
+        "flex cursor-pointer items-center gap-1 rounded-ns-sm transition-colors hover:text-ns-ink",
+        active && "font-medium text-ns-ink",
+        className
+      )}
+    >
+      {label}
+      <Icon aria-hidden="true" className={cn("h-3 w-3 shrink-0", !active && "opacity-50")} />
+    </button>
+  );
+}
+
 // The % Portfolio column follows the table's own width (a container query on
 // the breakdown), not the window: on a half-width card at tablet/small-laptop
 // sizes it would squeeze the ticker name to nothing, so below 32rem the share
@@ -71,6 +121,8 @@ export function PortfolioPnlPanel({ className }: { className?: string } = {}) {
   const customSectors = usePositionStore((s) => s.customSectors);
   // Open by default: the per-stock split is the reading most people come here for.
   const [expanded, setExpanded] = useState(true);
+  // No column picked: biggest P&L moves first, as the breakdown comes.
+  const [sort, setSort] = useState<Sort>(null);
 
   const openSymbols = useMemo(
     () => Array.from(new Set(positions.filter((p) => p.status === "open").map((p) => p.symbol))),
@@ -79,6 +131,11 @@ export function PortfolioPnlPanel({ className }: { className?: string } = {}) {
   const { quotes } = useQuotes(openSymbols);
   const summary = useMemo(() => computePnlSummary(positions, quotes), [positions, quotes]);
   const breakdown = useMemo(() => computeSymbolPnlBreakdown(positions, quotes), [positions, quotes]);
+  const rows = useMemo(() => (sort ? sortSymbolPnl(breakdown, sort.key, sort.dir) : breakdown), [breakdown, sort]);
+  const onSort = (key: PnlSortKey) =>
+    setSort((s) =>
+      s?.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "symbol" ? "asc" : "desc" }
+    );
   const cash = useMemo(
     () => computeCashSummary(startingCash, positions, cashDeposits).cash,
     [startingCash, positions, cashDeposits]
@@ -147,13 +204,13 @@ export function PortfolioPnlPanel({ className }: { className?: string } = {}) {
           {expanded && (
             <div className="@container mt-2">
               <div className={cn("ns-caption grid gap-x-2 border-b border-ns-line pb-2 text-ns-ink-subtle @lg:gap-x-3", ROW_COLUMNS)}>
-                <span>Stock</span>
-                <span className="hidden @lg:block">% Portfolio</span>
-                <span className="text-center">Realized</span>
-                <span className="text-center">Unrealized</span>
+                <SortHeader label="Stock" sortKey="symbol" sort={sort} onSort={onSort} className="justify-self-start" />
+                <SortHeader label="% Portfolio" sortKey="share" sort={sort} onSort={onSort} className="hidden justify-self-start @lg:flex" />
+                <SortHeader label="Realized" sortKey="realized" sort={sort} onSort={onSort} className="justify-self-center" />
+                <SortHeader label="Unrealized" sortKey="unrealized" sort={sort} onSort={onSort} className="justify-self-center" />
               </div>
               <ul>
-                {breakdown.map((s) => {
+                {rows.map((s) => {
                   const share = portfolioTotal > 0 ? s.marketValue / portfolioTotal : 0;
                   const color = resolveSector(s.symbol, customSectors).color;
                   return (
