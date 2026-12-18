@@ -155,6 +155,27 @@ export function allocateFifoSell(openLotsOfSymbol: Position[], qtyToSell: number
   return allocations;
 }
 
+export type PnlSortKey = "symbol" | "share" | "realized" | "unrealized";
+export type SortDir = "asc" | "desc";
+
+/**
+ * The breakdown sorted by one column. Share sorts by market value (the same
+ * order as % of portfolio). A stock still waiting on a quote has no unrealized
+ * P&L, so it goes last either way; ties fall back to the symbol.
+ */
+export function sortSymbolPnl(rows: SymbolPnl[], key: PnlSortKey, dir: SortDir): SymbolPnl[] {
+  const sign = dir === "asc" ? 1 : -1;
+  const value = (r: SymbolPnl): number | null =>
+    key === "share" ? r.marketValue : key === "realized" ? r.realizedPnl : key === "unrealized" ? r.unrealizedPnl : null;
+  return [...rows].sort((a, b) => {
+    if (key === "symbol") return sign * a.symbol.localeCompare(b.symbol);
+    const va = value(a);
+    const vb = value(b);
+    if (va === null || vb === null) return va === vb ? a.symbol.localeCompare(b.symbol) : va === null ? 1 : -1;
+    return sign * (va - vb) || a.symbol.localeCompare(b.symbol);
+  });
+}
+
 export interface AllocationSlice {
   label: string;
   value: number;
