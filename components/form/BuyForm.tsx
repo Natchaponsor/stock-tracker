@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { FormField, inputClass, textareaClass } from "./FormField";
 import { StrategyTagPicker } from "./StrategyTagPicker";
 import { MissingEntry } from "./MissingEntry";
+import { FillSizeField, FillSizeToggle, useFillSize } from "./FillSize";
 import { leaveForm } from "./leaveForm";
 import { usePositionStore } from "@/store/usePositionStore";
 import { parseDateInputAsLocal, todayDateInputValue } from "@/lib/date";
@@ -54,7 +55,7 @@ function BuyFormFields({ editing }: { editing?: { position: Position; fill: Fill
   const [target, setTarget] = useState(position?.target != null ? String(position.target) : "");
 
   const [price, setPrice] = useState(fill ? String(fill.price) : "");
-  const [qty, setQty] = useState(fill ? String(fill.qty) : "");
+  const size = useFillSize(fill);
   const [date, setDate] = useState(fill ? format(new Date(fill.date), "yyyy-MM-dd") : todayDateInputValue());
   const [error, setError] = useState<string | null>(null);
 
@@ -73,9 +74,9 @@ function BuyFormFields({ editing }: { editing?: { position: Position; fill: Fill
     if (!trimmedSymbol) return;
 
     const p = parseFloat(price);
-    const q = parseFloat(qty);
+    const q = size.shares(price) ?? NaN;
     if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(q) || q <= 0) {
-      setError("Enter a price and a quantity above zero.");
+      setError(`Enter a price and ${size.mode === "amount" ? "an amount" : "a share count"} above zero.`);
       return;
     }
     const fillDate = parseDateInputAsLocal(date).toISOString();
@@ -185,16 +186,15 @@ function BuyFormFields({ editing }: { editing?: { position: Position; fill: Fill
         <CardHeader>
           <div>
             <CardTitle>Fill</CardTitle>
-            <CardSubtitle>The buy execution — price, quantity, and date</CardSubtitle>
+            <CardSubtitle>The buy execution — price, size, and date</CardSubtitle>
           </div>
+          <FillSizeToggle size={size} price={price} />
         </CardHeader>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <FormField label="Price">
             <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className={inputClass} />
           </FormField>
-          <FormField label="Quantity" hint={minQty > 0 ? `At least ${minQty} sh (already sold)` : undefined}>
-            <input type="number" step="1" value={qty} onChange={(e) => setQty(e.target.value)} className={inputClass} />
-          </FormField>
+          <FillSizeField size={size} price={price} note={minQty > 0 ? `At least ${minQty} sh (already sold)` : undefined} />
           <FormField label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
           </FormField>

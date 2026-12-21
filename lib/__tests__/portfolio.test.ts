@@ -268,6 +268,16 @@ describe("allocateFifoSell", () => {
     });
     expect(allocateFifoSell([closed], 1)).toBeNull();
   });
+
+  it("sells every fractional lot whole when the total is off by float error", () => {
+    const a = makePosition({ id: "a", entries: [{ id: "e1", date: "2026-01-01T00:00:00.000Z", price: 100, qty: 0.1 }] });
+    const b = makePosition({ id: "b", entries: [{ id: "e2", date: "2026-02-01T00:00:00.000Z", price: 100, qty: 0.2 }] });
+    // 0.1 + 0.2 is 0.30000000000000004 in floats; selling "0.3" still sells both.
+    expect(allocateFifoSell([a, b], 0.3)).toEqual([
+      { positionId: "a", qty: 0.1, willFullyClose: true },
+      { positionId: "b", qty: 0.2, willFullyClose: true },
+    ]);
+  });
 });
 
 describe("sortSymbolPnl", () => {

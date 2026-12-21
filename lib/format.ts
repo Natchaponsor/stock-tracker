@@ -1,12 +1,13 @@
 /**
  * Money in `currency` (US dollars unless given), with its narrow symbol: $1,240,
  * ฿41,600. `compact` shortens large amounts for tight cells: ฿75.4K, $1.2M.
+ * `exact` keeps the cents on large amounts too: $1,240.50.
  */
 export function formatCurrency(
   value: number,
-  opts: { signed?: boolean; currency?: string; compact?: boolean } = {}
+  opts: { signed?: boolean; currency?: string; compact?: boolean; exact?: boolean } = {}
 ): string {
-  const { signed = false, currency = "USD", compact = false } = opts;
+  const { signed = false, currency = "USD", compact = false, exact = false } = opts;
   const abs = Math.abs(value);
   const formatted = abs.toLocaleString("en-US", {
     style: "currency",
@@ -14,7 +15,9 @@ export function formatCurrency(
     currencyDisplay: "narrowSymbol",
     ...(compact && abs >= 10_000
       ? { notation: "compact", maximumFractionDigits: 1 }
-      : { maximumFractionDigits: abs >= 1000 ? 0 : 2 }),
+      : exact
+        ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+        : { maximumFractionDigits: abs >= 1000 ? 0 : 2 }),
   });
   if (!signed) return value < 0 ? `-${formatted}` : formatted;
   if (value > 0) return `+${formatted}`;
